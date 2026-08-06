@@ -3,116 +3,97 @@ import itertools
 import numpy   as np
 import pandas  as pd
 import re
-import seaborn as sns
-import sys
+from ete3 import Tree, TreeStyle, NodeStyle, faces
 from   tqdm    import tqdm
-from   pyDOE2  import ff2n
-lineages_file     = sys.argv[1]
-species_list_file = sys.argv[2]
-og_tsv_file       = sys.argv[3]
-og_enc_tsv_file   = sys.argv[4]
-og_codes_file     = sys.argv[5]
-species_list_fh   = open(species_list_file, "r") 
+species_list_fh   = open("species_list", "r") 
 species_list_data = species_list_fh.read() 
 species_list      = species_list_data.split("\n") 
 species_list      = list(filter(None, species_list))
 species_list_fh.close()
 species_count     = len(species_list)
-encoded_og_df     = pd.read_csv(og_enc_tsv_file,sep="\t",dtype=str).fillna(0)
-full_og_df        = pd.read_csv(og_tsv_file,    sep="\t",dtype=str).fillna('')
-og_codes_df       = pd.read_csv(og_codes_file,  sep="\t",dtype=str).fillna('')
-og_matrix_list    = og_codes_df["matrix"].values.flatten().tolist()
-lineages_df       = pd.read_csv(lineages_file,  sep="\t",dtype=str).fillna('')
-lineage_list      = lineages_df["lineage"].values.flatten().tolist()
-def filter_matrix_list(cur_og_matrix_list,sp_list,list_type,tolerance):
-    dot_base_str = ["."] * species_count
-    target_values   = []
-    target_str_list = []
+enc_og_df  = pd.read_csv("Orthogroups.Encoded.tsv",sep="\t",dtype=str)
+control_df = pd.read_csv("control_file.tsv",  sep="\t",dtype=str)
+name_list  = control_df["name"].values.flatten().tolist()
+
+tree = Tree("species_tree.nwk")
+tree.ladderize()
+counter = 0
+for tree_node in tree.traverse():
+    counter += 1
+    tree_node.add_feature("nid",counter)
+
+def get_matrix_re(exclude, include, fixed):
+    include_node_list  = include.split(",")
+    exclude_node_list  = exclude.split(",")
+    fixed_node_list    = fixed.split(",")
+    include_node_list  = list(filter(None, include_node_list))
+    exclude_node_list  = list(filter(None, exclude_node_list))
+    fixed_node_list    = list(filter(None, fixed_node_list))
+    include_node_list  = list(map(int, include_node_list))
+    exclude_node_list  = list(map(int, exclude_node_list))
+    fixed_node_list    = list(map(int, fixed_node_list))
+    exclude_species_list = []
+    exclude_index_list   = []
+    include_species_list = []
+    include_index_list   = []
+    fixed_species_list   = []
+    fixed_index_list     = []
+    for exclude_node in exclude_node_list:
+        for tree_node in tree.traverse():
+            nid = tree_node.nid
+            if(nid==exclude_node):
+                excl_sp_list = tree_node.get_leaf_names()
+                exclude_species_list.extend(excl_sp_list)
+    for include_node in include_node_list:
+        for tree_node in tree.traverse():
+            nid = tree_node.nid 
+            if(nid==include_node):
+                incl_sp_list = tree_node.get_leaf_names()
+                include_species_list.extend(incl_sp_list)
+    for fixed_node in fixed_node_list:
+        for tree_node in tree.traverse():
+            nid = tree_node.nid 
+            if(nid==fixed_node):
+                fix_sp_list = tree_node.get_leaf_names()
+                fixed_species_list.extend(fix_sp_list)
     for sp_index,sp_name in enumerate(species_list):
-        if sp_name in sp_list:
-            target_values.append(sp_index)
-    target_len = len(sp_list)
-    sub_mats = [list(i) for i in itertools.product([0, 1], repeat=target_len)]
-    mats = []
-    for sub_mat in sub_mats:
-        if(sum(sub_mat) >= target_len - tolerance):
-            mats.append(sub_mat)
-    del(sub_mats)
-    re_list = []
-    for mat in mats:
-        dot_str = dot_base_str.copy()
-        sp_mat = list(set(map(lambda x, y: x * y, mat, target_values)))
-        if (0 in sp_mat):
-            sp_mat.remove(0)
-        dot_arr = np.array(dot_str)
-        if (list_type == "fixed" or list_type == "include"):
-            dot_arr[sp_mat] = 1
-        elif (list_type == "exclude"):
-            dot_arr[sp_mat] = 0
-        dot_list = dot_arr.tolist()
-        re_str = "".join(dot_list)
-        re_list.append(re_str)
-        del(dot_str)
-        del(dot_arr)
-        del(re_str)
-    del(mats)
-    re_count  = len(re_list)
-    if(re_count >= 100):
-        re_mod    = re_count % 100
-        bin_count = int(((re_count - re_mod) / 100) + 1)
-    else:
-        bin_count = 1
-    for bin_num in tqdm(range(bin_count)):
-        start_pos   = bin_num * 100
-        re_sub_list = re_list[start_pos:][0:100]
-        re_obj_str  = "|".join(list(re_sub_list))
-        re_obj_str  = "\\b("+re_obj_str+")\\b"
-        re_obj      = re.compile(re_obj_str)
-        strings     = list(filter(lambda x: re_obj.match(x), cur_og_matrix_list))
-        target_str_list += strings
-        target_str_list = list(set(target_str_list))
-        del(re_obj)
-        del(strings)
-    target_str_list = list(set(target_str_list))
-    return target_str_list
-for lineage in lineage_list:
-    print("Processing "+lineage+" lineage\n")
-    lin_df         = lineages_df.copy()
-    lin_df         = lin_df[lin_df["lineage"]==lineage]
-    fixed_list     = lin_df["fixed"].values.flatten().tolist()[0].split(",")
-    include_list   = lin_df["include"].values.flatten().tolist()[0].split(",")
-    exclude_list   = lin_df["exclude"].values.flatten().tolist()[0].split(",")
-    fixed_tol      = int(lin_df["fix_tol"].values[0])
-    include_tol    = int(lin_df["incl_tol"].values[0])
-    exclude_tol    = int(lin_df["excl_tol"].values[0])
-    del(lin_df)
-    print("Selecting matrices targetting fixed species list")
-    matrix_list    = filter_matrix_list(og_matrix_list,fixed_list,"fixed",fixed_tol)
-    print(str(len(matrix_list))+" matrices kept")
-    print("\n")
-    print("Selecting matrices targetting included species list")
-    matrix_list    = filter_matrix_list(matrix_list,include_list,"include",include_tol)
-    print(str(len(matrix_list))+" matrices kept")
-    print("\n")
-    print("Removing matrices targetting exluded species list")
-    matrix_list    = filter_matrix_list(matrix_list,exclude_list,"exclude",exclude_tol)
-    print(str(len(matrix_list))+" matrices kept")
-    print("\n")
-    lin_og_code_df = og_codes_df.copy()
-    lin_enc_og_df  = encoded_og_df.copy()
-    lin_og_code_df = lin_og_code_df[lin_og_code_df["matrix"].isin(matrix_list)]
-    lin_code_list  = lin_og_code_df["code"].values.flatten().tolist()
-    lin_enc_og_df  = lin_enc_og_df[lin_enc_og_df["Total"].isin(lin_code_list)]
-    lin_og_list    = lin_enc_og_df["Orthogroup"].values.flatten().tolist()
-    del(lin_og_code_df)
-    del(lin_enc_og_df)
-    for species in fixed_list:
-        species_og_df = full_og_df.copy()
-        species_og_df = species_og_df[species_og_df["Orthogroup"].isin(lin_og_list)]
-        sp_tmp_list   = species_og_df[species].values.flatten().tolist()
-        sp_gene_list  = ",".join(sp_tmp_list).split(",")
-        list_file = species + "_" + lineage + ".idlist"
-        with open(list_file,'w') as f:
-            for sp_gene in sp_gene_list:
-                f.write(f"{sp_gene}\n")
-        del(species_og_df)
+            if sp_name in exclude_species_list:
+                exclude_index_list.append(sp_index)
+            if sp_name in include_species_list:
+                include_index_list.append(sp_index)
+            if sp_name in fixed_species_list:
+                fixed_index_list.append(sp_index)
+    include_index_count = len(include_index_list)
+    exclude_index_count = len(exclude_index_list)
+    fixed_index_count   = len(fixed_index_list)
+    include_base_str = ["."] * include_index_count
+    exclude_base_str = ["0"] * exclude_index_count
+    fixed_base_str   = ["1"] * fixed_index_count
+    re_base_arr  = np.array(["."] * species_count)
+    re_base_arr[include_index_list] = include_base_str
+    re_base_arr[exclude_index_list] = exclude_base_str
+    re_base_arr[fixed_index_list]   = fixed_base_str
+    re_base_list = re_base_arr.tolist()
+    min_count = fixed_index_count + 1
+    matrix_re = "".join(re_base_list)
+    matrix_re = "^" + matrix_re + "$"
+    return matrix_re, min_count
+def big_sum(matrix_str):
+    matrix_list = list(matrix_str)
+    matrix_list = list(map(int, matrix_list))
+    matrix_sum = sum(matrix_list)
+    return matrix_sum
+out_dict = {}
+tqdm.pandas()
+for name in name_list:
+    name_df   = control_df.copy()
+    name_df   = name_df[name_df["name"]==name]
+    include   = name_df["include"].values.flatten().tolist()[0]
+    exclude   = name_df["exclude"].values.flatten().tolist()[0]
+    fixed     = name_df["fixed"].values.flatten().tolist()[0]
+    matrix_re, min_count = get_matrix_re(exclude,include,fixed)
+    tmp_df = enc_og_df.copy()
+    tmp_df = tmp_df[tmp_df["Matrix"].str.match(rf"{matrix_re}")]
+    tmp_df["Matrix_Sum"] = tmp_df["Matrix"].progress_apply(lambda x: big_sum(x))
+    tmp_df = tmp_df[tmp_df["Matrix_Sum"]>=min_count]
+    tmp_df["Orthogroup"].to_csv(name + ".idlist",sep="\t",index=False,header=False)
