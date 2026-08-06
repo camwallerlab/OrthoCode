@@ -1,8 +1,7 @@
 #!/usr/bin/python3
 import pandas as pd
-import sys
-counts_file      = sys.argv[1]
-unassigned_file  = sys.argv[2]
+counts_file      = "Orthogroups.GeneCount.tsv"
+unassigned_file  = "Orthogroups_UnassignedGenes.tsv"
 full_counts_file = "Orthogroups.FullGeneCount.tsv"
 presence_file    = "Orthogroups.Presence.tsv"
 counts_df        = pd.read_csv(counts_file,sep="\t").fillna("")
