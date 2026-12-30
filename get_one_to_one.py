@@ -46,9 +46,7 @@ def expand_list(str_a,str_b):
     return xp_list
 full_df = pd.read_csv(tsv_file,sep="\t")
 sub_df = full_df.copy()
-sub_df[[species_a,species_b]]
-sub_df[[species_a,species_b]].dropna(how="any",inplace=True)
-sub_df = sub_df[(sub_df[species_a].notna()) & (sub_df[species_b].notna())]
+sub_df = sub_df[[species_a,species_b]].dropna(how="any")
 sub_df["xp"] = sub_df.apply(lambda x: expand_list(x[species_a],x[species_b]),axis=1)
 out_list = sub_df["xp"].sum()
 out_df = pd.DataFrame(out_list, columns=[species_a,species_b])
