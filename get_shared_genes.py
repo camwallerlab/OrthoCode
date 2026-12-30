@@ -1,28 +1,40 @@
 #!/usr/bin/python3
+import argparse
 import itertools
 import numpy   as np
 import pandas  as pd
 import re
-from ete3 import Tree, TreeStyle, NodeStyle, faces
+from   ete3    import Tree
 from   tqdm    import tqdm
-species_list_fh   = open("species_list", "r") 
-species_list_data = species_list_fh.read() 
-species_list      = species_list_data.split("\n") 
-species_list      = list(filter(None, species_list))
-species_list_fh.close()
-species_count     = len(species_list)
-enc_og_df  = pd.read_csv("Orthogroups.Encoded.tsv",sep="\t",dtype=str)
-control_df = pd.read_csv("control_file.tsv",  sep="\t",dtype=str)
-name_list  = control_df["name"].values.flatten().tolist()
+parser = argparse.ArgumentParser(prog="get_shared_genes.py",
+                                 description="A simple program to parse shared genes with unusual phylogenetic placements (i.e. LGT)",
+                                 epilog="""LICENSE:
+                                 Distributed under the GNU General Public License (GPLv3). See License.md
+                                 https://github.com/vflorelo/OrthoCode""")
 
-tree = Tree("species_tree.nwk")
-tree.ladderize()
-counter = 0
-for tree_node in tree.traverse():
-    counter += 1
-    tree_node.add_feature("nid",counter)
+parser.add_argument("-g",
+                    "--og_tsv_file",
+                    type=argparse.FileType("r"),
+                    required=True,
+                    help="An annotated tsv file with orthogroup assignments matrices and nodes, run OrthoCode.py first")
+parser.add_argument("-c",
+                    "--control_file",
+                    type     = argparse.FileType("r"),
+                    required = True,
+                    help     =  "A tsv file indicating nodes to be kept fixed, included and excluded\n"+
+                                "The format is:\ngroup id\tfixed nodes\tincluded nodes\texcluded nodes")
+parser.add_argument("-t",
+                    "--sp_tree_file",
+                    type=argparse.FileType("r"),
+                    required=True,
+                    help="A species tree file in Newick format, species names must match those in the orthogroup file")
+args         = parser.parse_args()
+og_tsv_file  = args.og_tsv_file
+control_file = args.control_file
+sp_tree_file = args.sp_tree_file
 
-def get_matrix_re(exclude, include, fixed):
+
+def get_matrix_re(exclude, include, fixed, species_count):
     include_node_list  = include.split(",")
     exclude_node_list  = exclude.split(",")
     fixed_node_list    = fixed.split(",")
@@ -83,17 +95,40 @@ def big_sum(matrix_str):
     matrix_list = list(map(int, matrix_list))
     matrix_sum = sum(matrix_list)
     return matrix_sum
-out_dict = {}
+
+print("Reading species tree and assigning node numbers")
+tree = Tree(sp_tree_file.name)
+tree.ladderize()
+counter = 0
+for tree_node in tree.traverse():
+    counter += 1
+    tree_node.add_feature("nid",counter)
+
 tqdm.pandas()
+
+print("Reading annotated orthogroups file")
+og_df = pd.read_csv(og_tsv_file, sep="\t", dtype=str)
+species_list  = list(og_df.columns)
+species_list.remove("Orthogroup")
+species_list.remove("anc_node")
+species_list.remove("Matrix")
+species_count = len(species_list)
+
+print("Reading control file")
+control_df    = pd.read_csv("control_file.tsv",  sep="\t",dtype=str)
+name_list     = control_df["name"].values.tolist()
+
+
+print("Calculating shared genes")
 for name in name_list:
-    name_df   = control_df.copy()
-    name_df   = name_df[name_df["name"]==name]
-    include   = name_df["include"].values.flatten().tolist()[0]
-    exclude   = name_df["exclude"].values.flatten().tolist()[0]
-    fixed     = name_df["fixed"].values.flatten().tolist()[0]
-    matrix_re, min_count = get_matrix_re(exclude,include,fixed)
-    tmp_df = enc_og_df.copy()
-    tmp_df = tmp_df[tmp_df["Matrix"].str.match(rf"{matrix_re}")]
+    name_df = control_df.copy()
+    name_df = name_df[name_df["name"]==name]
+    include = name_df["include"].values.tolist()[0]
+    exclude = name_df["exclude"].values.tolist()[0]
+    fixed   = name_df["fixed"].values.tolist()[0]
+    matrix_re, min_count = get_matrix_re(exclude,include,fixed,species_count)
+    tmp_df  = og_df.copy()
+    tmp_df  = tmp_df[tmp_df["Matrix"].str.match(rf"{matrix_re}")]
     tmp_df["Matrix_Sum"] = tmp_df["Matrix"].progress_apply(lambda x: big_sum(x))
-    tmp_df = tmp_df[tmp_df["Matrix_Sum"]>=min_count]
+    tmp_df  = tmp_df[tmp_df["Matrix_Sum"]>=min_count]
     tmp_df["Orthogroup"].to_csv(name + ".idlist",sep="\t",index=False,header=False)
