@@ -1,3 +1,5 @@
+[![DOI](https://zenodo.org/badge/github/1518241517.svg)](https://doi.org/10.5281/zenodo.25797373)
+
 # Description
 
 This repository contains tools for processing orthogroup assignment tables in a fast, efficient and user-friendly fashion. The main components are:
